@@ -65,6 +65,21 @@ def test_homework_to_check_is_ticked_pupil_by_pupil() -> None:
     assert _homework(raw, "3")["recipient_id"] == ""
 
 
+def test_homework_done_follows_the_family_box_not_the_achievement() -> None:
+    """The portal ticks its box pupil by pupil: its task list and its card read `recipients[].checked`."""
+    raw: dict[str, Any] = {
+        "id": "h4",
+        "achievement": "read",
+        "achievements": [7],
+        "recipients": [{"model": "Pupil", "key": 1, "id": 11, "checked": 0}],
+    }
+    # Read by the child, but the family has not ticked it: the portal shows it as still to do.
+    assert _homework(raw, "1")["done"] is False
+    # Ticked by the family, not read: the portal shows it as done.
+    ticked = {**raw, "achievements": [], "recipients": [{"model": "Pupil", "key": 1, "id": 11, "checked": 1}]}
+    assert _homework(ticked, "1")["done"] is True
+
+
 def test_message_to_sign_follows_its_achievement() -> None:
     to_sign = _message({"id": "c1", "achievement": "sign", "achievements": [], "targetChildren": {"7": True}})
     assert (to_sign["to_sign"], to_sign["to_do"], to_sign["children"]) == (True, True, ["7"])

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.2 - 2026-11-29
+
+### Fixes
+- Homework: the done box is now read from the pupil's recipient entry, as the portal's own task list and card do. Ticking a homework in Home Assistant used to come back unticked at the next update, because the message's achievement was read instead: the box looked set until Home Assistant restarted, then the homework showed as to do again.
+
 ## 1.2.1 - 2026-11-27
 
 ### Fixes

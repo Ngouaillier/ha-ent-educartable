@@ -299,11 +299,11 @@ def _common(raw: dict[str, Any]) -> dict[str, Any]:
 def _homework(raw: dict[str, Any], pupil_id: str = "") -> dict[str, Any]:
     item = _common(raw)
     recipient = next((r for r in _pupil_recipients(raw) if _str(r.get("key")) == pupil_id), None)
-    if item["achievement"] == "check" and recipient is not None:
-        # "To do": ticked pupil by pupil in its recipients.
-        done = bool(recipient.get("checked"))
-    else:
-        done = item["achieved"]
+    # The family's own "done" box is ticked pupil by pupil in the lesson's recipients: the portal's task list
+    # and its card read exactly that field, and the check endpoint writes it. Reading anything else makes the
+    # box come back unticked at the next update. Without a recipient row for that pupil, fall back on the
+    # message's own achievement (read, signed…).
+    done = bool(recipient.get("checked")) if recipient is not None else item["achieved"]
     subject = raw.get("subject")
     return {
         **item,
