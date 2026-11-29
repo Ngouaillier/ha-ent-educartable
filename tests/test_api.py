@@ -107,22 +107,33 @@ def test_ticking_the_last_box_records_the_message() -> None:
     another_left = {**lesson, "recipients": [{"key": "1", "checked": False}, {"key": "2", "checked": False}]}
     assert _ticking_records_the_message(another_left, "2", True) is False  # a box is still unchecked
     assert _ticking_records_the_message({**lesson, "done": True}, "2", True) is False  # already ticked
+    assert _ticking_records_the_message({**lesson, "achieved": True}, "2", True) is False  # already recorded
     assert _ticking_records_the_message({**lesson, "achievement": "read"}, "2", True) is False
     assert _ticking_records_the_message({**lesson, "recipients": []}, "2", True) is False
 
 
-def test_ticked_shows_the_box_and_the_recorded_message_at_once() -> None:
-    item: dict[str, Any] = {
+def _one_lesson() -> dict[str, Any]:
+    """The same lesson as each of two children sees it: their own box, both unchecked."""
+    return {
         "id": "h6",
         "achievement": "check",
         "done": False,
         "achieved": False,
         "recipients": [{"key": "1", "checked": False}, {"key": "2", "checked": False}],
     }
-    ticked = _ticked(item, "2", True, True)
-    assert (ticked["done"], ticked["achieved"]) == (True, True)
-    assert ticked["recipients"] == [{"key": "1", "checked": False}, {"key": "2", "checked": True}]
-    assert item["recipients"][1]["checked"] is False  # the old dict is left alone
+
+
+def test_ticking_reaches_the_other_children_and_the_message_once_recorded() -> None:
+    homework = {"1": [_one_lesson()], "2": [_one_lesson()]}
+    after = _ticked(homework, "h6", "1", True, False)
+    assert after["1"][0]["done"] is True  # the child who ticked
+    assert after["2"][0]["done"] is False  # the brother's own box is still unchecked
+    assert after["2"][0]["recipients"][0]["checked"] is True  # but he sees the shared box
+    assert homework["2"][0]["recipients"][0]["checked"] is False  # the old data is left alone
+    # He then ticks his own box: it is the last one, so the message is recorded and shows for both
+    assert _ticking_records_the_message(after["2"][0], "2", True) is True
+    after = _ticked(after, "h6", "2", True, True)
+    assert [after[p][0]["achieved"] for p in ("1", "2")] == [True, True]
 
 
 def test_message_to_sign_follows_its_achievement() -> None:
