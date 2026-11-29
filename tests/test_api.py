@@ -17,6 +17,8 @@ from custom_components.educartable.coordinator import (
     _homework,
     _message,
     _pupil,
+    _ticked,
+    _ticking_records_the_message,
     parse_when,
     plain_text,
 )
@@ -78,6 +80,49 @@ def test_homework_done_follows_the_family_box_not_the_achievement() -> None:
     # Ticked by the family, not read: the portal shows it as done.
     ticked = {**raw, "achievements": [], "recipients": [{"model": "Pupil", "key": 1, "id": 11, "checked": 1}]}
     assert _homework(ticked, "1")["done"] is True
+
+
+def test_homework_keeps_the_lessons_boxes() -> None:
+    raw = {
+        "id": "h5",
+        "achievement": "check",
+        "recipients": [
+            {"model": "Pupil", "key": 1, "id": 11, "checked": 1},
+            {"model": "Pupil", "key": 2, "id": 12, "checked": 0},
+            {"model": "Classroom", "key": 9, "id": 19, "checked": 1},
+        ],
+    }
+    assert _homework(raw, "1")["recipients"] == [{"key": "1", "checked": True}, {"key": "2", "checked": False}]
+
+
+def test_ticking_the_last_box_records_the_message() -> None:
+    """As the portal's app does: the message is recorded when its last box is ticked."""
+    lesson: dict[str, Any] = {
+        "achievement": "check",
+        "done": False,
+        "recipients": [{"key": "1", "checked": True}, {"key": "2", "checked": False}],
+    }
+    assert _ticking_records_the_message(lesson, "2", True) is True
+    assert _ticking_records_the_message(lesson, "2", False) is False  # unticking records nothing
+    another_left = {**lesson, "recipients": [{"key": "1", "checked": False}, {"key": "2", "checked": False}]}
+    assert _ticking_records_the_message(another_left, "2", True) is False  # a box is still unchecked
+    assert _ticking_records_the_message({**lesson, "done": True}, "2", True) is False  # already ticked
+    assert _ticking_records_the_message({**lesson, "achievement": "read"}, "2", True) is False
+    assert _ticking_records_the_message({**lesson, "recipients": []}, "2", True) is False
+
+
+def test_ticked_shows_the_box_and_the_recorded_message_at_once() -> None:
+    item: dict[str, Any] = {
+        "id": "h6",
+        "achievement": "check",
+        "done": False,
+        "achieved": False,
+        "recipients": [{"key": "1", "checked": False}, {"key": "2", "checked": False}],
+    }
+    ticked = _ticked(item, "2", True, True)
+    assert (ticked["done"], ticked["achieved"]) == (True, True)
+    assert ticked["recipients"] == [{"key": "1", "checked": False}, {"key": "2", "checked": True}]
+    assert item["recipients"][1]["checked"] is False  # the old dict is left alone
 
 
 def test_message_to_sign_follows_its_achievement() -> None:

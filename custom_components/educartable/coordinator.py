@@ -296,6 +296,19 @@ def _common(raw: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _ticking_records_the_message(item: dict[str, Any], pupil_id: str, done: bool) -> bool:
+    """True when this tick leaves no unchecked box, on a homework that asks to be checked.
+
+    The portal's app then records the message itself (*Le message a été automatiquement marqué comme
+    "Fait"*). The integration used to tick the box and nothing else, so a "check" homework stayed undone
+    on the message itself.
+    """
+    if not done or item.get("done") or item.get("achievement") != "check":
+        return False
+    recipients = item.get("recipients") or []
+    return bool(recipients) and not [r for r in recipients if not r["checked"] and r["key"] != pupil_id]
+
+
 def _homework(raw: dict[str, Any], pupil_id: str = "") -> dict[str, Any]:
     item = _common(raw)
     recipient = next((r for r in _pupil_recipients(raw) if _str(r.get("key")) == pupil_id), None)
@@ -311,6 +324,8 @@ def _homework(raw: dict[str, Any], pupil_id: str = "") -> dict[str, Any]:
         "due": _iso(raw.get("date")),
         "done": done,
         "recipient_id": _str(recipient.get("id")) if recipient else "",
+        # The lesson's boxes, as the portal keeps them: ticking the last one also records the message itself.
+        "recipients": [{"key": _str(r.get("key")), "checked": bool(r.get("checked"))} for r in _pupil_recipients(raw)],
         # Online exercises (named from the catalogue once read) and revisions to learn with the app's games.
         "exercises": _exercise_keys(raw),
         "revisions": _revisions(raw),
@@ -889,9 +904,18 @@ class EducartableCoordinator(DataUpdateCoordinator[EducartableData]):
             raise EducartableError("unknown homework")
         if not item["recipient_id"]:
             raise EducartableError("this homework cannot be ticked")
-        await self.api.check(self._parent_id(), homework_id, item["recipient_id"], done)
+        parent_id = self._parent_id()
+        records = _ticking_records_the_message(item, pupil_id, done)
+        if records:
+            # The last box of a homework that asks to be checked: the message is recorded as done too.
+            await self.api.achieve(
+                parent_id, homework_id, "check", "Pupil", [r["key"] for r in item.get("recipients") or []]
+            )
+        await self.api.check(parent_id, homework_id, item["recipient_id"], done)
         homework = dict(self.data.homework)
-        homework[pupil_id] = [{**h, "done": done} if h["id"] == homework_id else h for h in homework[pupil_id]]
+        homework[pupil_id] = [
+            _ticked(h, pupil_id, done, records) if h["id"] == homework_id else h for h in homework[pupil_id]
+        ]
         self.data = replace(self.data, homework=homework)
         self.async_update_listeners()
 
@@ -1206,3 +1230,13 @@ class EducartableCoordinator(DataUpdateCoordinator[EducartableData]):
 
 def _achieved(message: dict[str, Any]) -> dict[str, Any]:
     return {**message, "achieved": True, "to_sign": False, "to_do": False}
+
+
+def _ticked(item: dict[str, Any], pupil_id: str, done: bool, recorded: bool) -> dict[str, Any]:
+    """A homework shown as ticked at once: its own box, and the message when it was recorded."""
+    return {
+        **item,
+        "done": done,
+        "achieved": item["achieved"] or recorded,
+        "recipients": [{**r, "checked": done} if r["key"] == pupil_id else r for r in item.get("recipients") or []],
+    }
